@@ -46,7 +46,7 @@ try {
   const film = state && state.ch !== 'intro' || dev ? Promise.resolve() : films.load('intro', k => { P.film = k; show(); }); await new Promise(r => setTimeout(r, 60));
   g = new Gfx(ui.$.gl, { light }); size(); P.world = .3; show(); await new Promise(r => setTimeout(r, 30));
   story = window.mc = new Story({ g, ui, T, V, snd, films, light, save, lms }); story.onReplay = again; story.test = DEV && q.has('test'); P.world = .7; show(); await new Promise(r => setTimeout(r, 30));
-  await story.warm(); P.world = 1; show(); await Promise.race([film, new Promise(r => setTimeout(r, 45000)).then(() => films.giveUp('intro'))]); ui.ready();
+  await story.warm(); P.world = 1; show(); if (!(state && state.ch !== 'intro' || dev)) await films.patient('intro'); await film; ui.ready();
 } catch (e) { fail(e); throw e; }
 
 // ---- frame loop with a resolution that follows the speed of the device ------------------------

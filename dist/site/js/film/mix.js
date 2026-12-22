@@ -1,4 +1,5 @@
 // The sound of both films as cue lists. Rendered offline for the videos (tools/render_film.py), played live as a fallback.
+import { SOUND } from '../audio-data.js';
 import { cue, limiter, path, voices } from '../audio.js';
 import { INTRO_CUES } from './intro.js';
 import { RES_CUES } from './resolution.js';
@@ -24,7 +25,7 @@ const kind = k => k === 'loop' ? 'sfx' : k;
 export const needs = film => [...new Set(MIX[film].map(c => kind(c[0]) + '/' + c[1]))].map(s => s.split('/'));
 // schedules a whole film on a context; get(kind, id) -> AudioBuffer (already decoded)
 export function schedule(ctx, out, film, lang, get, t0, from = 0) {
-  const V = voices(lang), H = []; for (const c of MIX[film]) { const [k, id, t, o = {}] = c, K = kind(k), b = get(K, id); if (!b) continue; const O = { ...o, loop: k === 'loop' }; let when = t0 + t - from; if (t < from) { const skip = from - t; if (O.loop) { O.len -= skip; if (O.len <= 0) continue; } else { const full = O.len ?? (K === 'voice' ? V[id][1] - V[id][0] : 1e3); if (skip >= full) continue; O.off = (O.off || 0) + skip; if (O.len) O.len -= skip; O.fi = 0; } when = t0; } H.push(cue(ctx, out, [K, id, 0, O], b, V, when)); } return H;
+  const V = voices(lang), H = []; for (const c of MIX[film]) { const [k, id, t, o = {}] = c, K = kind(k), b = get(K, id); if (!b) continue; const O = { ...o, loop: k === 'loop' }; let when = t0 + t - from; if (t < from) { const skip = from - t; if (O.loop) { O.len -= skip; if (O.len <= 0) continue; } else { const d = K === 'voice' ? V[id] : SOUND[id], q = O.rate || 1, full = Math.min(O.len ?? 1e3, (d[1] - d[0] - (O.off || 0)) / q); if (skip >= full - .05) continue; O.off = (O.off || 0) + skip * q; if (O.len) O.len -= skip; O.fi = 0; } when = t0; } H.push(cue(ctx, out, [K, id, 0, O], b, V, when)); } return H;
 }
 export async function render(film, lang, len, base = '../assets/') {
   const R = 48000, ctx = new OfflineAudioContext(2, Math.ceil(len * R), R), B = {}; await Promise.all(needs(film).map(async ([k, id]) => { const a = await (await fetch(path(k, id, lang, base))).arrayBuffer(); B[k + '/' + id] = await ctx.decodeAudioData(a); })); schedule(ctx, limiter(ctx, ctx.destination, 1.3), film, lang, (k, id) => B[k + '/' + id], 0); return ctx.startRendering();
