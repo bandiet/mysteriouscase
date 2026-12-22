@@ -1,0 +1,9 @@
+// Cloudflare Workers: a static website. Everything in dist/site (made by tools/build.py) goes online as it is;
+// there is no server code. "name" has to be the name of the Worker in the Cloudflare dashboard.
+{
+  "name": "mysteriouscase",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist/site"
+  }
+}

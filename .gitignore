@@ -1,0 +1,9 @@
+# The repository is public, so it holds only the built website. Sources, docs and audio masters stay local.
+/*
+!/.gitignore
+!/README.md
+!/wrangler.jsonc
+!/dist/
+/dist/*
+!/dist/site/
+.DS_Store
