@@ -15,19 +15,20 @@ export class Films {
   get va() { return this.fmt === 'p' ? 9 / 16 : 16 / 9; }
   // vertical field of view that matches the cropped video
   match(v) { return { ...v, vf: crop(this.fmt === 'p' ? v.pf : v.fov, this.va, innerWidth / innerHeight) }; }
-  file(id) { return `${this.base}video/${id}-${this.T.lang}-${this.tall ? 'p' : 'l'}.mp4`; }
-  // whole file into memory, so nothing can stall in the middle of a take; streams it when that is not possible
+  file(id, tall = this.tall) { return `${this.base}video/${id}-${this.T.lang}-${tall ? 'p' : 'l'}.mp4`; }
+  // Always the whole file into memory: Cloudflare sends no byte ranges, so a streamed film could hang or could not
+  // jump, and iPhones would refuse it. Without a file (url null) the film runs live in the 3D scene.
   load(id, onk) {
-    const f = this.file(id); if (this.jobs[f]) return this.jobs[f]; return this.jobs[f] = (async () => { const A = this.stop = new AbortController(); try { const r = await fetch(f, { signal: A.signal }); if (!r.ok) throw new Error(r.status); const n = +r.headers.get('content-length') || 0, rd = r.body?.getReader?.(); let b; if (rd) { const l = []; let k = 0; for (; ;) { const { done, value } = await rd.read(); if (done) break; l.push(value); k += value.length; if (n) onk?.(k / n); } b = new Blob(l, { type: 'video/mp4' }); } else b = await r.blob(); onk?.(1); return this.url[f] = URL.createObjectURL(b); } catch (e) { onk?.(1); if (/^\d+$/.test(e.message)) return this.url[f] = null; return this.url[f] = f; } })();
+    const f = this.file(id); return this.jobs[f] ||= (async () => { const A = new AbortController(); (this.stops ||= {})[f] = A; try { const r = await fetch(f, { signal: A.signal }); if (!r.ok) throw new Error(r.status); const n = +r.headers.get('content-length') || 0, rd = r.body?.getReader?.(); let b; if (rd) { const l = []; let k = 0; for (; ;) { const { done, value } = await rd.read(); if (done) break; l.push(value); k += value.length; if (n) onk?.(Math.min(1, k / n)); } b = new Blob(l, { type: 'video/mp4' }); } else b = await r.blob(); this.url[f] = URL.createObjectURL(b); } catch { this.url[f] = null; delete this.jobs[f]; } onk?.(1); return this.url[f]; })();
   }
-  // the connection is slow: play from the server instead of waiting for the whole file
-  stream(id) { const f = this.file(id); if (!(f in this.url)) { this.stop?.abort(); this.url[f] = f; } }
+  // the connection is too slow: stop waiting, the film will run live
+  giveUp(id) { const f = this.file(id); if (!this.url[f]) this.stops?.[f]?.abort(); }
   // inside the click on the start button: phones only allow a video that was started by a touch
   unlock() { const v = this.v; this.cue('intro'); v.muted = !this.ui.o.sound; v.play().then(() => { if (!this.busy) { v.pause(); try { v.currentTime = 0; } catch { } } }).catch(() => { }); }
   pause() { this.held = this.busy && !this.v.paused; if (this.held) this.v.pause(); }
   resume() { if (this.held) { this.held = false; this.v.play().catch(() => { }); } }
   // sets the element to the first picture of a film
-  cue(id) { const f = this.file(id); this.fmt = this.tall ? 'p' : 'l'; const u = f in this.url ? this.url[f] : f; this.id = id; if (!u) return false; const v = this.v; if (v.dataset.u !== u) { v.dataset.u = u; v.src = u; v.load(); } return true; }
+  cue(id) { let tall = this.tall; if (!this.url[this.file(id)] && this.url[this.file(id, !tall)]) tall = !tall; this.fmt = tall ? 'p' : 'l'; const u = this.url[this.file(id, tall)]; this.id = id; if (!u) return false; const v = this.v; if (v.dataset.u !== u) { v.dataset.u = u; v.src = u; v.load(); } return true; }
   // before(t): live picture until the video shows; under(t): live picture below its last second, t = film time
   async play(id, { under, over } = {}) {
     const { v, ui, snd } = this, len = LEN[id]; const ok = this.cue(id); this.busy = true; ui.cls('film', true); let skip = false; const mv = () => { ui.cls('quiet', false); clearTimeout(this._q); this._q = setTimeout(() => ui.cls('quiet', true), 2600); }; mv(); addEventListener('pointermove', mv); addEventListener('pointerdown', mv); ui.$.skip.onclick = () => { ui.onClick?.(); skip = true; };
@@ -39,8 +40,8 @@ export class Films {
     });
     this.busy = false; ui.cls('film', false); ui.cls('quiet', false); ui.$.sub.textContent = ''; removeEventListener('pointermove', mv); removeEventListener('pointerdown', mv); return { live };
   }
-  // the phone was turned: the same second of the film in the other shape
-  swap(id) { const v = this.v, t = v.currentTime, was = v.dataset.u; if (!this.cue(id) || v.dataset.u === was) return; const f = () => { try { v.currentTime = t; } catch { } }; v.addEventListener('loadedmetadata', f, { once: true }); v.play().catch(() => { }); }
+  // the phone was turned: the same second of the film in the other shape, as soon as that file is there
+  swap(id) { if (!this.url[this.file(id)]) { if (!(this.file(id) in this.url)) this.load(id); return; } const v = this.v, t = v.currentTime, was = v.dataset.u; if (!this.cue(id) || v.dataset.u === was) return; const f = () => { try { v.currentTime = t; } catch { } }; v.addEventListener('loadedmetadata', f, { once: true }); v.play().catch(() => { }); }
   async go(v) { try { await v.play(); } catch (e) { if (e.name === 'NotSupportedError') throw e; this.wait = true; this.ui.cls('tapon', true); await new Promise((ok, no) => this.ui.$.tapon.onclick = () => v.play().then(ok, no)); this.ui.cls('tapon', false); this.wait = false; } }
   sub(id, t) { const l = this.subs[id].find(([a, b]) => t >= a && t < b), s = l ? l[2] : ''; if (this.ui.$.sub.textContent !== s) this.ui.$.sub.textContent = s; }
   // no video: the same film, drawn live, with its sound cues
